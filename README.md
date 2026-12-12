@@ -70,6 +70,39 @@ self deprecated: 'Use #newMessage instead' on: '2025-03-07' in: #Pharo14 transfo
 
 The `on:` date is the date of the commit that deprecated the method when the history gave it, and `'unknown'` otherwise. An existing `on:` date is kept, and an unreadable `in:` version (`'someversion'`, `''`) is replaced. Entries whose version is unknown are left untouched.
 
+## Deprecated aliases
+
+A class keeps its former names as deprecated aliases:
+
+```smalltalk
+OCNode deprecatedAliases: { #ASTNode }.
+```
+
+PHEP-0004 applies to them as to deprecated methods, so they need the version too:
+
+```smalltalk
+OCNode deprecatedAliases: { #ASTNode } in: #Pharo14.
+```
+
+`aliasEntries` lists the aliases declared without a version, one `DeprecatedAliasVersionEntry` per name, with the method declaring it:
+
+```smalltalk
+inventory aliasEntries.
+"an Array(#CodeExporter in CodeExporterV100 class>>#initialize -> Pharo14 (package) ...)"
+```
+
+The version is found as for methods: from a `DeprecatedN` package declaring the alias, or else from the oldest commit of the declaring method that names it. The history of each method is read once, since one method (a baseline's `postload:package:`) can declare hundreds of aliases. An alias that moved from another method gets the version of the move, which keeps it longer, never shorter. Aliases declared by tests are not listed.
+
+`DeprecatedAliasVersionTransformation` adds the versions in bulk. A declaration naming aliases of different versions is split into one declaration per version; names whose version was not found stay in a declaration without version:
+
+```smalltalk
+"before"
+OCNode deprecatedAliases: { #ASTNode. #RBNode }.
+"after"
+OCNode deprecatedAliases: { #RBNode } in: #Pharo12.
+OCNode deprecatedAliases: { #ASTNode } in: #Pharo14.
+```
+
 ## Performance
 
 Reading the history walks the whole git log once per method, which takes several seconds each on the Pharo repository. Run large inventories in a background process.
