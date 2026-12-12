@@ -9,7 +9,8 @@ Class {
 	#name : 'DeprecationVersionInventory',
 	#superclass : 'Object',
 	#instVars : [
-		'repository'
+		'repository',
+		'histories'
 	],
 	#category : 'Deprecation-Inventory',
 	#package : 'Deprecation-Inventory'
@@ -21,18 +22,36 @@ DeprecationVersionInventory class >> repository: anIceRepository [
 	^ self new setRepository: anIceRepository
 ]
 
+{ #category : 'aliases' }
+DeprecationVersionInventory >> aliasEntries [
+	"One entry per deprecated alias of the repository declared without a Pharo version (deprecatedAliases: rather than deprecatedAliases:in:)."
+
+	^ self methodsDeclaringAliasesWithoutVersion flatCollect: [ :method |
+		  ((self aliasSendsWithoutVersionIn: method) flatCollect: [ :each | self aliasNamesOf: each ]) asSet asArray sort collect: [
+			  :alias | self entryForAlias: alias in: method ] ]
+]
+
+{ #category : 'aliases' }
+DeprecationVersionInventory >> aliasNamesOf: aSendNode [
+	"The names a deprecatedAliases: send declares, given as a literal array (#( #Foo )) or a brace array ({ #Foo })"
+
+	| argument |
+	argument := aSendNode arguments first.
+	argument isLiteralNode ifTrue: [ ^ argument value asArray collect: [ :each | each asSymbol ] ].
+	^ argument statements asArray collect: [ :each | each value asSymbol ]
+]
+
+{ #category : 'aliases' }
+DeprecationVersionInventory >> aliasSendsWithoutVersionIn: aMethod [
+
+	^ aMethod ast sendNodes select: [ :each | each selector = #deprecatedAliases: ]
+]
+
 { #category : 'versions' }
 DeprecationVersionInventory >> deprecationCommitOf: aMethod [
 	"The oldest commit sending #deprecated: in aMethod, nil when the method is in no repository or its history has none."
 
-	| methodRepository history firstDeprecated |
-	methodRepository := IceRepository registeredRepositoryIncludingPackage: aMethod package.
-	methodRepository ifNil: [ ^ nil ].
-	history := (methodRepository logClass for: methodRepository) historyOfMethod: aMethod.
-	firstDeprecated := history reversed
-		                   detect: [ :each | each definition sourceCode includesSubstring: 'deprecated:' ]
-		                   ifNone: [ ^ nil ].
-	^ firstDeprecated commit
+	^ self oldestCommitOf: aMethod suchThat: [ :source | source includesSubstring: 'deprecated:' ]
 ]
 
 { #category : 'versions' }
@@ -67,6 +86,42 @@ DeprecationVersionInventory >> entryFor: aMethod [
 	^ DeprecationVersionEntry method: aMethod version: nil source: #unknown
 ]
 
+{ #category : 'aliases' }
+DeprecationVersionInventory >> entryForAlias: aSymbol in: aMethod [
+	"The version of an alias comes from the package declaring it, or else from the oldest commit of its declaring method that names it."
+
+	(self versionFromPackageOf: aMethod) ifNotNil: [ :version |
+		^ DeprecatedAliasVersionEntry
+			  alias: aSymbol
+			  method: aMethod
+			  version: version
+			  source: #package ].
+	(self oldestCommitOf: aMethod suchThat: [ :source | self source: source declaresAlias: aSymbol ]) ifNotNil: [ :commit |
+		^ (DeprecatedAliasVersionEntry
+			   alias: aSymbol
+			   method: aMethod
+			   version: (self versionContaining: commit)
+			   source: #history)
+			  date: commit datetime;
+			  yourself ].
+	^ DeprecatedAliasVersionEntry
+		  alias: aSymbol
+		  method: aMethod
+		  version: nil
+		  source: #unknown
+]
+
+{ #category : 'versions' }
+DeprecationVersionInventory >> historyOf: aMethod [
+	"The versions of aMethod in the git history, newest first, read once: an alias declaration method such as a baseline's postload declares hundreds of aliases. Empty when the method is in no repository."
+
+	histories ifNil: [ histories := Dictionary new ].
+	^ histories at: aMethod name ifAbsentPut: [
+		  (IceRepository registeredRepositoryIncludingPackage: aMethod package)
+			  ifNil: [ #(  ) ]
+			  ifNotNil: [ :methodRepository | (methodRepository logClass for: methodRepository) historyOfMethod: aMethod ] ]
+]
+
 { #category : 'testing' }
 DeprecationVersionInventory >> isDeprecatedWithoutVersion: aMethod [
 	"Whether aMethod sends a deprecation message to self without a readable Pharo version."
@@ -85,6 +140,16 @@ DeprecationVersionInventory >> isInRepository: aMethod [
 	^ repository includesPackageNamed: aMethod package name
 ]
 
+{ #category : 'aliases' }
+DeprecationVersionInventory >> methodsDeclaringAliasesWithoutVersion [
+	"The methods of the inventoried repository declaring aliases without a version. Tests declare aliases of their own classes, which are not deprecations of the repository."
+
+	^ ((SystemNavigation default allSendersOf: #deprecatedAliases:) collect: [ :each | each compiledMethod ] thenSelect: [ :each |
+		   each methodClass isTestCase not and: [
+			   (self isInRepository: each) and: [ (self aliasSendsWithoutVersionIn: each) isNotEmpty ] ] ]) asArray sort: [ :a :b |
+		  a name <= b name ]
+]
+
 { #category : 'inventory' }
 DeprecationVersionInventory >> methodsWithoutVersion [
 	"The deprecated methods without a stated version that belong to the inventoried repository: PHEP-0004 applies to the code of that repository only, not to the projects loaded beside it."
@@ -96,6 +161,15 @@ DeprecationVersionInventory >> methodsWithoutVersion [
 		   collect: [ :each | each compiledMethod ]
 		   thenSelect: [ :each | (self isInRepository: each) and: [ self isDeprecatedWithoutVersion: each ] ]) asArray sort: [ :a :b |
 		  a name <= b name ]
+]
+
+{ #category : 'versions' }
+DeprecationVersionInventory >> oldestCommitOf: aMethod suchThat: aBlock [
+	"The oldest commit whose version of aMethod satisfies aBlock (given its source), nil when the method is in no repository or its history has none."
+
+	| oldest |
+	oldest := (self historyOf: aMethod) reversed detect: [ :each | aBlock value: each definition sourceCode ] ifNone: [ ^ nil ].
+	^ oldest commit
 ]
 
 { #category : 'versions' }
@@ -120,6 +194,13 @@ DeprecationVersionInventory >> repository [
 DeprecationVersionInventory >> setRepository: anIceRepository [
 
 	repository := anIceRepository
+]
+
+{ #category : 'aliases' }
+DeprecationVersionInventory >> source: aString declaresAlias: aSymbol [
+	"Whether aString, the source of a version of a method, declares aSymbol as a deprecated alias: the method sends deprecatedAliases: and names aSymbol as a whole word (#(Foo) has no #, and #Foo must not match #FooBar)."
+
+	^ (aString includesSubstring: 'deprecatedAliases') and: [ ('\b' , aSymbol , '\b') asRegex search: aString ]
 ]
 
 { #category : 'testing' }
