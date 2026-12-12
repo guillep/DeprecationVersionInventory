@@ -47,6 +47,13 @@ DeprecationVersionInventory >> aliasSendsWithoutVersionIn: aMethod [
 	^ aMethod ast sendNodes select: [ :each | each selector = #deprecatedAliases: ]
 ]
 
+{ #category : 'testing' }
+DeprecationVersionInventory >> declaresAliasesWithoutVersion: aMethod [
+	"Whether aMethod declares deprecated aliases without a version. Tests declare aliases of their own classes, which are not deprecations of the repository."
+
+	^ aMethod methodClass isTestCase not and: [ (self aliasSendsWithoutVersionIn: aMethod) isNotEmpty ]
+]
+
 { #category : 'versions' }
 DeprecationVersionInventory >> deprecationCommitOf: aMethod [
 	"The oldest commit sending #deprecated: in aMethod, nil when the method is in no repository or its history has none."
@@ -142,11 +149,11 @@ DeprecationVersionInventory >> isInRepository: aMethod [
 
 { #category : 'aliases' }
 DeprecationVersionInventory >> methodsDeclaringAliasesWithoutVersion [
-	"The methods of the inventoried repository declaring aliases without a version. Tests declare aliases of their own classes, which are not deprecations of the repository."
+	"The methods of the inventoried repository declaring aliases without a version."
 
-	^ ((SystemNavigation default allSendersOf: #deprecatedAliases:) collect: [ :each | each compiledMethod ] thenSelect: [ :each |
-		   each methodClass isTestCase not and: [
-			   (self isInRepository: each) and: [ (self aliasSendsWithoutVersionIn: each) isNotEmpty ] ] ]) asArray sort: [ :a :b |
+	^ ((SystemNavigation default allSendersOf: #deprecatedAliases:)
+		   collect: [ :each | each compiledMethod ]
+		   thenSelect: [ :each | (self isInRepository: each) and: [ self declaresAliasesWithoutVersion: each ] ]) asArray sort: [ :a :b |
 		  a name <= b name ]
 ]
 
@@ -235,11 +242,18 @@ DeprecationVersionInventory >> versionFromHistoryOf: aMethod [
 ]
 
 { #category : 'versions' }
-DeprecationVersionInventory >> versionFromPackageOf: aMethod [
-	"Pharo N for a method of a DeprecatedN package, nil otherwise."
+DeprecationVersionInventory >> versionFromPackageNamed: aString [
+	"N for a DeprecatedN package, nil otherwise."
 
 	| matcher |
 	matcher := '^Deprecated(\d+)' asRegex.
-	(matcher search: aMethod package name) ifFalse: [ ^ nil ].
+	(matcher search: aString) ifFalse: [ ^ nil ].
 	^ (matcher subexpression: 2) asNumber
+]
+
+{ #category : 'versions' }
+DeprecationVersionInventory >> versionFromPackageOf: aMethod [
+	"Pharo N for a method of a DeprecatedN package, nil otherwise."
+
+	^ self versionFromPackageNamed: aMethod package name
 ]

@@ -52,9 +52,9 @@ DeprecationVersionTransformationTest >> testRemovesVersionWrittenInTheExplanatio
 
 	| explanation |
 	explanation := DeprecationVersionTransformation new explanationSourceOf:
-		               (RBParser parseExpression: '''Use #parentName: instead. #Pharo14''').
+		               (OCParser parseExpression: '''Use #parentName: instead. #Pharo14''').
 	self assert: explanation equals: '''Use #parentName: instead.'''.
-	explanation := DeprecationVersionTransformation new explanationSourceOf: (RBParser parseExpression: '''Use #foo instead''').
+	explanation := DeprecationVersionTransformation new explanationSourceOf: (OCParser parseExpression: '''Use #foo instead''').
 	self assert: explanation equals: '''Use #foo instead'''
 ]
 

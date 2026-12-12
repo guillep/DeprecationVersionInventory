@@ -5,6 +5,13 @@ Class {
 	#package : 'Deprecation-Inventory-Tests'
 }
 
+{ #category : 'fixtures' }
+DeprecationVersionInventoryTest >> declareAliasesOfATest [
+	"Tests declare aliases of their own classes. Nothing runs this method: the tests only read it."
+
+	self class deprecatedAliases: { #DeprecationVersionInventoryTestOldName }
+]
+
 { #category : 'tests - aliases' }
 DeprecationVersionInventoryTest >> testAliasNames [
 
@@ -15,23 +22,23 @@ DeprecationVersionInventoryTest >> testAliasNames [
 ]
 
 { #category : 'tests - aliases' }
-DeprecationVersionInventoryTest >> testAliasVersionFromDeprecatedPackage [
+DeprecationVersionInventoryTest >> testAliasesOfTestsAreNotInventoried [
 
-	| entry |
-	entry := DeprecationVersionInventory new entryForAlias: #CodeExporter in: CodeExporterV100 class >> #initialize.
-	self assert: entry version equals: 14.
-	self assert: entry source equals: #package.
-	self assert: entry alias equals: #CodeExporter
+	self deny: (DeprecationVersionInventory new declaresAliasesWithoutVersion: self class >> #declareAliasesOfATest)
 ]
 
 { #category : 'tests - aliases' }
-DeprecationVersionInventoryTest >> testAliasesOfTestsAreNotInventoried [
-	"Tests declare aliases of their own classes"
+DeprecationVersionInventoryTest >> testAliasesWithVersionAreNotInventoried [
 
-	self deny: (DeprecationVersionInventory new methodsDeclaringAliasesWithoutVersion includes:
-		 DeprecatedVariableTest >> #testAnAliasWithoutVersionDoesNotRewriteTheReader).
-	self assert:
-		(DeprecationVersionInventory new methodsDeclaringAliasesWithoutVersion includes: CodeExporterV100 class >> #initialize)
+	self deny: (DeprecationVersionInventory new declaresAliasesWithoutVersion:
+		 DeprecationInventoryAliasFixture class >> #declareAliasesWithVersion)
+]
+
+{ #category : 'tests - aliases' }
+DeprecationVersionInventoryTest >> testAliasesWithoutVersionAreInventoried [
+
+	self assert: (DeprecationVersionInventory new declaresAliasesWithoutVersion:
+		 DeprecationInventoryAliasFixture class >> #declareAliasesWithoutVersion)
 ]
 
 { #category : 'tests' }
@@ -87,4 +94,11 @@ DeprecationVersionInventoryTest >> testVersionFromDeprecatedPackage [
 	self assert: (inventory versionFromPackageOf: Object >> #haltOnRead) equals: 14.
 	self assert: (inventory versionFromPackageOf: Collection >> #asCommaString) equals: 13.
 	self assert: (inventory versionFromPackageOf: Object >> #printString) isNil
+]
+
+{ #category : 'tests - aliases' }
+DeprecationVersionInventoryTest >> testVersionFromDeprecatedPackageName [
+
+	self assert: (DeprecationVersionInventory new versionFromPackageNamed: 'Deprecated14') equals: 14.
+	self assert: (DeprecationVersionInventory new versionFromPackageNamed: 'Kernel') isNil
 ]
